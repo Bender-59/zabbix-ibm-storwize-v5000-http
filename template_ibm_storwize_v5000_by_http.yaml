@@ -5,8 +5,8 @@ zabbix_export:
       name: Templates/SAN
   templates:
     - uuid: b2c3d4e5f6a748909123456789abcdef
-      template: 'IBM Storwize 5030 by HTTP'
-      name: 'IBM Storwize 5030 by HTTP'
+      template: 'IBM Storwize V5000 by HTTP'
+      name: 'IBM Storwize V5000 by HTTP'
       groups:
         - name: Templates/SAN
       items:
@@ -29,11 +29,11 @@ zabbix_export:
               value: alarms
           triggers:
             - uuid: '62222222222242228222222222222201'
-              expression: 'nodata(/IBM Storwize 5030 by HTTP/ibmsv.alerts.count,5m)=1'
+              expression: 'nodata(/IBM Storwize V5000 by HTTP/ibmsv.alerts.count,5m)=1'
               name: 'IBM SV: Нет данных от REST API более 5 минут'
               priority: HIGH
             - uuid: '62222222222242228222222222222202'
-              expression: 'last(/IBM Storwize 5030 by HTTP/ibmsv.alerts.count)>0'
+              expression: 'last(/IBM Storwize V5000 by HTTP/ibmsv.alerts.count)>0'
               name: 'IBM SV: Обнаружены активные критические аварии ({ITEM.LASTVALUE} шт.)'
               priority: HIGH
         - uuid: '61111111111141118111111111111103'
@@ -154,7 +154,7 @@ zabbix_export:
               value: performance
           triggers:
             - uuid: '62222222222242228222222222222203'
-              expression: 'avg(/IBM Storwize 5030 by HTTP/ibmsv.sys.cpu,5m)>90'
+              expression: 'avg(/IBM Storwize V5000 by HTTP/ibmsv.sys.cpu,5m)>90'
               name: 'IBM SV: Высокая загрузка CPU кластера ({ITEM.LASTVALUE})'
               priority: WARNING
         - uuid: '61111111111141118111111111111109'
@@ -233,7 +233,7 @@ zabbix_export:
                   value: power
               trigger_prototypes:
                 - uuid: '65555555555545558555555555555504'
-                  expression: 'last(/IBM Storwize 5030 by HTTP/ibmsv.bbu.status[{#ENC.ID},{#BBU.ID}])<>"online"'
+                  expression: 'last(/IBM Storwize V5000 by HTTP/ibmsv.bbu.status[{#ENC.ID},{#BBU.ID}])<>"online"'
                   name: 'Battery [Enc:{#ENC.ID} - BBU:{#BBU.ID}]: Проблема с батареей кэша (Status={ITEM.LASTVALUE})'
                   priority: HIGH
           master_item:
@@ -271,7 +271,7 @@ zabbix_export:
                   value: disks
               trigger_prototypes:
                 - uuid: '65555555555545558555555555555505'
-                  expression: 'last(/IBM Storwize 5030 by HTTP/ibmsv.drive.status[{#DRV.ID}])<>"online"'
+                  expression: 'last(/IBM Storwize V5000 by HTTP/ibmsv.drive.status[{#DRV.ID}])<>"online"'
                   name: 'Drive [Enc:{#ENC.ID} Slot:{#SLOT.ID}]: Отказ или деградация диска (Status={ITEM.LASTVALUE})'
                   priority: HIGH
           master_item:
@@ -313,7 +313,7 @@ zabbix_export:
                   value: enclosures
               trigger_prototypes:
                 - uuid: '65555555555545558555555555555502'
-                  expression: 'last(/IBM Storwize 5030 by HTTP/ibmsv.enc.status[{#ENC.ID}])<>"online"'
+                  expression: 'last(/IBM Storwize V5000 by HTTP/ibmsv.enc.status[{#ENC.ID}])<>"online"'
                   name: 'Enclosure [{#ENC.ID}]: Проблема с полкой (Status={ITEM.LASTVALUE})'
                   priority: HIGH
           master_item:
@@ -358,7 +358,7 @@ zabbix_export:
                   value: network
               trigger_prototypes:
                 - uuid: '65555555555545558555555555555509'
-                  expression: 'last(/IBM Storwize 5030 by HTTP/ibmsv.fc.status[{#FC.ID}])<>"active"'
+                  expression: 'last(/IBM Storwize V5000 by HTTP/ibmsv.fc.status[{#FC.ID}])<>"active"'
                   name: 'FC Port [{#FC.NODE} Port:{#FC.PORT}]: Потеря FC-линка (Status={ITEM.LASTVALUE})'
                   priority: HIGH
           master_item:
@@ -407,7 +407,7 @@ zabbix_export:
                   value: hosts
               trigger_prototypes:
                 - uuid: '65555555555545558555555555555510'
-                  expression: 'last(/IBM Storwize 5030 by HTTP/ibmsv.host.status[{#HOST.ID}])<>1'
+                  expression: 'last(/IBM Storwize V5000 by HTTP/ibmsv.host.status[{#HOST.ID}])<>1'
                   name: 'Host [{#HOST.NAME}]: Потеря пути или инициатора FC/iSCSI (Status={ITEM.LASTVALUE})'
                   priority: HIGH
           master_item:
@@ -445,7 +445,7 @@ zabbix_export:
                   value: controllers
               trigger_prototypes:
                 - uuid: '65555555555545558555555555555501'
-                  expression: 'last(/IBM Storwize 5030 by HTTP/ibmsv.node.status[{#NODE.ID}])<>"online"'
+                  expression: 'last(/IBM Storwize V5000 by HTTP/ibmsv.node.status[{#NODE.ID}])<>"online"'
                   name: 'Node [{#NODE.NAME}]: Отказ ноды/контроллера (Status={ITEM.LASTVALUE})'
                   priority: DISASTER
           master_item:
@@ -531,7 +531,7 @@ zabbix_export:
                   value: pools
               trigger_prototypes:
                 - uuid: '65555555555545558555555555555506'
-                  expression: 'last(/IBM Storwize 5030 by HTTP/ibmsv.pool.status[{#POOL.ID}])<>"online"'
+                  expression: 'last(/IBM Storwize V5000 by HTTP/ibmsv.pool.status[{#POOL.ID}])<>"online"'
                   name: 'Pool [{#POOL.NAME}]: Деградация или ошибка пула (Status={ITEM.LASTVALUE})'
                   priority: HIGH
             - uuid: '64444444444444448444444444444407'
@@ -610,7 +610,7 @@ zabbix_export:
                   value: pools
               trigger_prototypes:
                 - uuid: '65555555555545558555555555555507'
-                  expression: 'last(/IBM Storwize 5030 by HTTP/ibmsv.pool.used.pct[{#POOL.ID}])>{$IBM.POOL.WARN}'
+                  expression: 'last(/IBM Storwize V5000 by HTTP/ibmsv.pool.used.pct[{#POOL.ID}])>{$IBM.POOL.WARN}'
                   name: 'Pool [{#POOL.NAME}]: Заполнено более {$IBM.POOL.WARN}% ({ITEM.LASTVALUE})'
                   priority: WARNING
           master_item:
@@ -648,7 +648,7 @@ zabbix_export:
                   value: power
               trigger_prototypes:
                 - uuid: '65555555555545558555555555555503'
-                  expression: 'last(/IBM Storwize 5030 by HTTP/ibmsv.psu.status[{#ENC.ID},{#PSU.ID}])<>"online"'
+                  expression: 'last(/IBM Storwize V5000 by HTTP/ibmsv.psu.status[{#ENC.ID},{#PSU.ID}])<>"online"'
                   name: 'PSU [Enc:{#ENC.ID} - PSU:{#PSU.ID}]: Отказ блока питания (Status={ITEM.LASTVALUE})'
                   priority: HIGH
           master_item:
@@ -686,7 +686,7 @@ zabbix_export:
                   value: luns
               trigger_prototypes:
                 - uuid: '65555555555545558555555555555508'
-                  expression: 'last(/IBM Storwize 5030 by HTTP/ibmsv.vol.status[{#VOL.ID}])<>"online"'
+                  expression: 'last(/IBM Storwize V5000 by HTTP/ibmsv.vol.status[{#VOL.ID}])<>"online"'
                   name: 'Volume [{#VOL.NAME}]: Ошибка тома (Status={ITEM.LASTVALUE})'
                   priority: HIGH
             - uuid: '64444444444444448444444444444411'
@@ -767,7 +767,7 @@ zabbix_export:
                   value: luns
               trigger_prototypes:
                 - uuid: 058dc8c3b4af498495da4ace97d49c8d
-                  expression: 'last(/IBM Storwize 5030 by HTTP/ibmsv.vol.used.pct[{#VOL.ID}])>{$IBM.POOL.WARN}'
+                  expression: 'last(/IBM Storwize V5000 by HTTP/ibmsv.vol.used.pct[{#VOL.ID}])>{$IBM.POOL.WARN}'
                   name: 'Volume [{#VOL.NAME}]: Тонкий том заполнен более {$IBM.POOL.WARN}% ({ITEM.LASTVALUE})'
                   priority: WARNING
           master_item:
@@ -807,7 +807,7 @@ zabbix_export:
                     - type: ITEM
                       name: itemid.0
                       value:
-                        host: 'IBM Storwize 5030 by HTTP'
+                        host: 'IBM Storwize V5000 by HTTP'
                         key: ibmsv.alerts.count
                     - type: STRING
                       name: thresholds.0.color
@@ -939,7 +939,7 @@ zabbix_export:
                     - type: ITEM
                       name: itemid.0
                       value:
-                        host: 'IBM Storwize 5030 by HTTP'
+                        host: 'IBM Storwize V5000 by HTTP'
                         key: ibmsv.alerts.details
                 - type: honeycomb
                   name: 'Pool: Free Space'

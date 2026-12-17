@@ -1,0 +1,1010 @@
+zabbix_export:
+  version: '7.0'
+  template_groups:
+    - uuid: 7c2cb727f85b492d88cd56e17127c64d
+      name: Templates/SAN
+  templates:
+    - uuid: b2c3d4e5f6a748909123456789abcdef
+      template: 'IBM Storwize 5030 by HTTP'
+      name: 'IBM Storwize 5030 by HTTP'
+      groups:
+        - name: Templates/SAN
+      items:
+        - uuid: '61111111111141118111111111111102'
+          name: 'IBM SV: Active Unfixed Alerts Count'
+          type: DEPENDENT
+          key: ibmsv.alerts.count
+          delay: '0'
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - |
+                  var data = JSON.parse(value);
+                  var alerts = (data.alerts || []).filter(function(a) { return a.status === 'alert'; });
+                  return alerts.length;
+          master_item:
+            key: ibmsv.api.get
+          tags:
+            - tag: component
+              value: alarms
+          triggers:
+            - uuid: '62222222222242228222222222222201'
+              expression: 'nodata(/IBM Storwize 5030 by HTTP/ibmsv.alerts.count,5m)=1'
+              name: 'IBM SV: Нет данных от REST API более 5 минут'
+              priority: HIGH
+            - uuid: '62222222222242228222222222222202'
+              expression: 'last(/IBM Storwize 5030 by HTTP/ibmsv.alerts.count)>0'
+              name: 'IBM SV: Обнаружены активные критические аварии ({ITEM.LASTVALUE} шт.)'
+              priority: HIGH
+        - uuid: '61111111111141118111111111111103'
+          name: 'IBM SV: Active Alerts Details'
+          type: DEPENDENT
+          key: ibmsv.alerts.details
+          delay: '0'
+          value_type: TEXT
+          trends: '0'
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - |
+                  var data = JSON.parse(value);
+                  var alerts = data.alerts || [];
+                  if (alerts.length === 0) return 'No active alerts';
+                  return alerts.map(function(a) {
+                      return '[' + a.error_code + '] ' + a.description + ' (' + a.object_type + ':' + a.object_name + ')';
+                  }).join(' | ');
+          master_item:
+            key: ibmsv.api.get
+          tags:
+            - tag: component
+              value: alarms
+        - uuid: '61111111111141118111111111111101'
+          name: 'IBM SV: Get API Data'
+          type: SCRIPT
+          key: ibmsv.api.get
+          history: '0'
+          value_type: TEXT
+          trends: '0'
+          params: |
+            var params = JSON.parse(value);
+            var req = new HttpRequest();
+            req.addHeader('Content-Type: application/json');
+            req.addHeader('Accept: application/json');
+            req.addHeader('X-Auth-Username: ' + params.user);
+            req.addHeader('X-Auth-Password: ' + params.password);
+            
+            var baseUrl = params.url.replace(/\/+$/, '');
+            var authResp = req.post(baseUrl + '/rest/auth', '');
+            if (req.getStatus() !== 200) {
+                throw 'Auth HTTP error: ' + req.getStatus() + ' ' + authResp;
+            }
+            
+            var authData = JSON.parse(authResp);
+            var token = authData.token;
+            if (!token) {
+                throw 'Auth failed: no token received';
+            }
+            
+            var apiReq = new HttpRequest();
+            apiReq.addHeader('Content-Type: application/json');
+            apiReq.addHeader('Accept: application/json');
+            apiReq.addHeader('X-Auth-Token: ' + token);
+            
+            function runCmd(cmd) {
+                try {
+                    var r = apiReq.post(baseUrl + '/rest/' + cmd, '{}');
+                    if (apiReq.getStatus() !== 200) return [];
+                    var parsed = JSON.parse(r);
+                    return Array.isArray(parsed) ? parsed : (parsed ? [parsed] : []);
+                } catch (e) {
+                    return [];
+                }
+            }
+            
+            var sys = runCmd('lssystem')[0] || {};
+            var events = runCmd('lseventlog');
+            var activeAlerts = events.filter(function(ev) {
+                return ev.expired === 'no' && (ev.status === 'alert' || ev.status === 'message');
+            });
+            
+            var result = {
+                system: sys,
+                stats: runCmd('lssystemstats'),
+                alerts: activeAlerts,
+                nodes: runCmd('lsnodecanister'),
+                enclosures: runCmd('lsenclosure'),
+                psus: runCmd('lsenclosurepsu'),
+                batteries: runCmd('lsenclosurebattery'),
+                drives: runCmd('lsdrive'),
+                pools: runCmd('lsmdiskgrp'),
+                volumes: runCmd('lsvdisk'),
+                vdisk_copies: runCmd('lsvdiskcopy'),
+                fc_ports: runCmd('lsportfc'),
+                ip_ports: runCmd('lsportip'),
+                hosts: runCmd('lshost')
+            };
+            
+            return JSON.stringify(result);
+          parameters:
+            - name: password
+              value: '{$IBM.API.PASSWORD}'
+            - name: url
+              value: '{$IBM.API.URL}'
+            - name: user
+              value: '{$IBM.API.USER}'
+          tags:
+            - tag: component
+              value: system
+        - uuid: '61111111111141118111111111111106'
+          name: 'IBM SV: System CPU Usage'
+          type: DEPENDENT
+          key: ibmsv.sys.cpu
+          delay: '0'
+          value_type: FLOAT
+          units: '%'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$.stats[?(@.stat_name == "cpu_pc")].stat_current.first()'
+              error_handler: DISCARD_VALUE
+          master_item:
+            key: ibmsv.api.get
+          tags:
+            - tag: component
+              value: performance
+          triggers:
+            - uuid: '62222222222242228222222222222203'
+              expression: 'avg(/IBM Storwize 5030 by HTTP/ibmsv.sys.cpu,5m)>90'
+              name: 'IBM SV: Высокая загрузка CPU кластера ({ITEM.LASTVALUE})'
+              priority: WARNING
+        - uuid: '61111111111141118111111111111109'
+          name: 'IBM SV: FC Throughput (MB/s)'
+          type: DEPENDENT
+          key: ibmsv.sys.fc.mb
+          delay: '0'
+          value_type: FLOAT
+          units: MBps
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$.stats[?(@.stat_name == "fc_mb")].stat_current.first()'
+              error_handler: DISCARD_VALUE
+          master_item:
+            key: ibmsv.api.get
+          tags:
+            - tag: component
+              value: performance
+        - uuid: '61111111111141118111111111111107'
+          name: 'IBM SV: Volumes Total IOPS'
+          type: DEPENDENT
+          key: ibmsv.sys.vdisk.iops
+          delay: '0'
+          value_type: FLOAT
+          units: iops
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$.stats[?(@.stat_name == "vdisk_io")].stat_current.first()'
+              error_handler: DISCARD_VALUE
+          master_item:
+            key: ibmsv.api.get
+          tags:
+            - tag: component
+              value: performance
+        - uuid: '61111111111141118111111111111108'
+          name: 'IBM SV: Volumes Throughput (MB/s)'
+          type: DEPENDENT
+          key: ibmsv.sys.vdisk.mb
+          delay: '0'
+          value_type: FLOAT
+          units: MBps
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$.stats[?(@.stat_name == "vdisk_mb")].stat_current.first()'
+              error_handler: DISCARD_VALUE
+          master_item:
+            key: ibmsv.api.get
+          tags:
+            - tag: component
+              value: performance
+      discovery_rules:
+        - uuid: '63333333333343338333333333333304'
+          name: 'IBM SV Discovery: Batteries (BBU)'
+          type: DEPENDENT
+          key: ibmsv.discovery.bbu
+          delay: '0'
+          item_prototypes:
+            - uuid: '64444444444444448444444444444404'
+              name: 'Battery [Enc:{#ENC.ID} - BBU:{#BBU.ID}]: Status'
+              type: DEPENDENT
+              key: 'ibmsv.bbu.status[{#ENC.ID},{#BBU.ID}]'
+              delay: '0'
+              value_type: CHAR
+              trends: '0'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.batteries[?(@.enclosure_id == "{#ENC.ID}" && @.battery_id == "{#BBU.ID}")].status.first()'
+              master_item:
+                key: ibmsv.api.get
+              tags:
+                - tag: component
+                  value: power
+              trigger_prototypes:
+                - uuid: '65555555555545558555555555555504'
+                  expression: 'last(/IBM Storwize 5030 by HTTP/ibmsv.bbu.status[{#ENC.ID},{#BBU.ID}])<>"online"'
+                  name: 'Battery [Enc:{#ENC.ID} - BBU:{#BBU.ID}]: Проблема с батареей кэша (Status={ITEM.LASTVALUE})'
+                  priority: HIGH
+          master_item:
+            key: ibmsv.api.get
+          lld_macro_paths:
+            - lld_macro: '{#BBU.ID}'
+              path: $.battery_id
+            - lld_macro: '{#ENC.ID}'
+              path: $.enclosure_id
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.batteries
+        - uuid: '63333333333343338333333333333305'
+          name: 'IBM SV Discovery: Drives'
+          type: DEPENDENT
+          key: ibmsv.discovery.drives
+          delay: '0'
+          item_prototypes:
+            - uuid: '64444444444444448444444444444405'
+              name: 'Drive [Enc:{#ENC.ID} Slot:{#SLOT.ID} - {#DRV.CAP}]: Status'
+              type: DEPENDENT
+              key: 'ibmsv.drive.status[{#DRV.ID}]'
+              delay: '0'
+              value_type: CHAR
+              trends: '0'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.drives[?(@.id == "{#DRV.ID}")].status.first()'
+              master_item:
+                key: ibmsv.api.get
+              tags:
+                - tag: component
+                  value: disks
+              trigger_prototypes:
+                - uuid: '65555555555545558555555555555505'
+                  expression: 'last(/IBM Storwize 5030 by HTTP/ibmsv.drive.status[{#DRV.ID}])<>"online"'
+                  name: 'Drive [Enc:{#ENC.ID} Slot:{#SLOT.ID}]: Отказ или деградация диска (Status={ITEM.LASTVALUE})'
+                  priority: HIGH
+          master_item:
+            key: ibmsv.api.get
+          lld_macro_paths:
+            - lld_macro: '{#DRV.CAP}'
+              path: $.capacity
+            - lld_macro: '{#DRV.ID}'
+              path: $.id
+            - lld_macro: '{#ENC.ID}'
+              path: $.enclosure_id
+            - lld_macro: '{#SLOT.ID}'
+              path: $.slot_id
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.drives
+        - uuid: '63333333333343338333333333333302'
+          name: 'IBM SV Discovery: Enclosures'
+          type: DEPENDENT
+          key: ibmsv.discovery.enclosures
+          delay: '0'
+          item_prototypes:
+            - uuid: '64444444444444448444444444444402'
+              name: 'Enclosure [{#ENC.ID} - {#ENC.TYPE} ({#ENC.SN})]: Status'
+              type: DEPENDENT
+              key: 'ibmsv.enc.status[{#ENC.ID}]'
+              delay: '0'
+              value_type: CHAR
+              trends: '0'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.enclosures[?(@.id == "{#ENC.ID}")].status.first()'
+              master_item:
+                key: ibmsv.api.get
+              tags:
+                - tag: component
+                  value: enclosures
+              trigger_prototypes:
+                - uuid: '65555555555545558555555555555502'
+                  expression: 'last(/IBM Storwize 5030 by HTTP/ibmsv.enc.status[{#ENC.ID}])<>"online"'
+                  name: 'Enclosure [{#ENC.ID}]: Проблема с полкой (Status={ITEM.LASTVALUE})'
+                  priority: HIGH
+          master_item:
+            key: ibmsv.api.get
+          lld_macro_paths:
+            - lld_macro: '{#ENC.ID}'
+              path: $.id
+            - lld_macro: '{#ENC.SN}'
+              path: $.serial_number
+            - lld_macro: '{#ENC.TYPE}'
+              path: $.type
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.enclosures
+        - uuid: '63333333333343338333333333333308'
+          name: 'IBM SV Discovery: Active FC Ports'
+          type: DEPENDENT
+          key: ibmsv.discovery.fc
+          delay: '0'
+          filter:
+            conditions:
+              - macro: '{#FC.STATUS}'
+                value: ^active$
+                formulaid: A
+          item_prototypes:
+            - uuid: '64444444444444448444444444444412'
+              name: 'FC Port [{#FC.NODE} Port:{#FC.PORT}]: Status'
+              type: DEPENDENT
+              key: 'ibmsv.fc.status[{#FC.ID}]'
+              delay: '0'
+              value_type: CHAR
+              trends: '0'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.fc_ports[?(@.id == "{#FC.ID}")].status.first()'
+              master_item:
+                key: ibmsv.api.get
+              tags:
+                - tag: component
+                  value: network
+              trigger_prototypes:
+                - uuid: '65555555555545558555555555555509'
+                  expression: 'last(/IBM Storwize 5030 by HTTP/ibmsv.fc.status[{#FC.ID}])<>"active"'
+                  name: 'FC Port [{#FC.NODE} Port:{#FC.PORT}]: Потеря FC-линка (Status={ITEM.LASTVALUE})'
+                  priority: HIGH
+          master_item:
+            key: ibmsv.api.get
+          lld_macro_paths:
+            - lld_macro: '{#FC.ID}'
+              path: $.id
+            - lld_macro: '{#FC.NODE}'
+              path: $.node_name
+            - lld_macro: '{#FC.PORT}'
+              path: $.port_id
+            - lld_macro: '{#FC.STATUS}'
+              path: $.status
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.fc_ports
+        - uuid: '63333333333343338333333333333309'
+          name: 'IBM SV Discovery: Hosts & Initiators'
+          type: DEPENDENT
+          key: ibmsv.discovery.hosts
+          delay: '0'
+          item_prototypes:
+            - uuid: '64444444444444448444444444444414'
+              name: 'Host [{#HOST.NAME}]: Status (Initiators)'
+              type: DEPENDENT
+              key: 'ibmsv.host.status[{#HOST.ID}]'
+              delay: '0'
+              trends: '0'
+              valuemap:
+                name: 'IBM Host Status'
+              preprocessing:
+                - type: JAVASCRIPT
+                  parameters:
+                    - |
+                      var data = JSON.parse(value);
+                      var h = (data.hosts || []).filter(function(item) { return item.id == "{#HOST.ID}"; })[0];
+                      if (!h || !h.status) return 3;
+                      if (h.status === "online") return 1;
+                      if (h.status === "degraded") return 2;
+                      return 3;
+              master_item:
+                key: ibmsv.api.get
+              tags:
+                - tag: component
+                  value: hosts
+              trigger_prototypes:
+                - uuid: '65555555555545558555555555555510'
+                  expression: 'last(/IBM Storwize 5030 by HTTP/ibmsv.host.status[{#HOST.ID}])<>1'
+                  name: 'Host [{#HOST.NAME}]: Потеря пути или инициатора FC/iSCSI (Status={ITEM.LASTVALUE})'
+                  priority: HIGH
+          master_item:
+            key: ibmsv.api.get
+          lld_macro_paths:
+            - lld_macro: '{#HOST.ID}'
+              path: $.id
+            - lld_macro: '{#HOST.NAME}'
+              path: $.name
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.hosts
+        - uuid: '63333333333343338333333333333301'
+          name: 'IBM SV Discovery: Nodes (Canisters)'
+          type: DEPENDENT
+          key: ibmsv.discovery.nodes
+          delay: '0'
+          item_prototypes:
+            - uuid: '64444444444444448444444444444401'
+              name: 'Node [{#NODE.NAME} - {#NODE.PANEL}]: Status'
+              type: DEPENDENT
+              key: 'ibmsv.node.status[{#NODE.ID}]'
+              delay: '0'
+              value_type: CHAR
+              trends: '0'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.nodes[?(@.id == "{#NODE.ID}")].status.first()'
+              master_item:
+                key: ibmsv.api.get
+              tags:
+                - tag: component
+                  value: controllers
+              trigger_prototypes:
+                - uuid: '65555555555545558555555555555501'
+                  expression: 'last(/IBM Storwize 5030 by HTTP/ibmsv.node.status[{#NODE.ID}])<>"online"'
+                  name: 'Node [{#NODE.NAME}]: Отказ ноды/контроллера (Status={ITEM.LASTVALUE})'
+                  priority: DISASTER
+          master_item:
+            key: ibmsv.api.get
+          lld_macro_paths:
+            - lld_macro: '{#NODE.ID}'
+              path: $.id
+            - lld_macro: '{#NODE.NAME}'
+              path: $.name
+            - lld_macro: '{#NODE.PANEL}'
+              path: $.panel_name
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.nodes
+        - uuid: '63333333333343338333333333333306'
+          name: 'IBM SV Discovery: Storage Pools'
+          type: DEPENDENT
+          key: ibmsv.discovery.pools
+          delay: '0'
+          item_prototypes:
+            - uuid: '64444444444444448444444444444413'
+              name: 'Pool [{#POOL.NAME}]: Free Space'
+              type: DEPENDENT
+              key: 'ibmsv.pool.free.bytes[{#POOL.ID}]'
+              delay: '0'
+              units: B
+              preprocessing:
+                - type: JAVASCRIPT
+                  parameters:
+                    - |
+                      var data = JSON.parse(value);
+                      var p = (data.pools || []).filter(function(item) { return item.id == "{#POOL.ID}"; })[0];
+                      if (!p || !p.free_capacity) return 0;
+                      var m = String(p.free_capacity).match(/^([\d.]+)\s*([a-zA-Z]+)$/);
+                      if (!m) return 0;
+                      var v = parseFloat(m[1]), u = m[2].toUpperCase();
+                      var mult = { B:1, KB:1024, MB:1048576, GB:1073741824, TB:1099511627776, PB:1125899906842624 };
+                      return Math.round(v * (mult[u] || 1));
+              master_item:
+                key: ibmsv.api.get
+              tags:
+                - tag: component
+                  value: pools
+            - uuid: 3e0b90f0bfe14e3d89b7dbb810a63eef
+              name: 'Pool [{#POOL.NAME}]: Provisioned Space'
+              type: DEPENDENT
+              key: 'ibmsv.pool.prov.bytes[{#POOL.ID}]'
+              delay: '0'
+              units: B
+              preprocessing:
+                - type: JAVASCRIPT
+                  parameters:
+                    - |
+                      var data = JSON.parse(value);
+                      var p = (data.pools || []).filter(function(item) { return item.id == "{#POOL.ID}"; })[0];
+                      if (!p || !p.virtual_capacity) return 0;
+                      var m = String(p.virtual_capacity).match(/^([\d.]+)\s*([a-zA-Z]+)$/);
+                      if (!m) return 0;
+                      var v = parseFloat(m[1]), u = m[2].toUpperCase();
+                      var mult = { B:1, KB:1024, MB:1048576, GB:1073741824, TB:1099511627776, PB:1125899906842624 };
+                      return Math.round(v * (mult[u] || 1));
+              master_item:
+                key: ibmsv.api.get
+              tags:
+                - tag: component
+                  value: pools
+            - uuid: '64444444444444448444444444444406'
+              name: 'Pool [{#POOL.NAME}]: Status'
+              type: DEPENDENT
+              key: 'ibmsv.pool.status[{#POOL.ID}]'
+              delay: '0'
+              value_type: CHAR
+              trends: '0'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.pools[?(@.id == "{#POOL.ID}")].status.first()'
+              master_item:
+                key: ibmsv.api.get
+              tags:
+                - tag: component
+                  value: pools
+              trigger_prototypes:
+                - uuid: '65555555555545558555555555555506'
+                  expression: 'last(/IBM Storwize 5030 by HTTP/ibmsv.pool.status[{#POOL.ID}])<>"online"'
+                  name: 'Pool [{#POOL.NAME}]: Деградация или ошибка пула (Status={ITEM.LASTVALUE})'
+                  priority: HIGH
+            - uuid: '64444444444444448444444444444407'
+              name: 'Pool [{#POOL.NAME}]: Total Capacity'
+              type: DEPENDENT
+              key: 'ibmsv.pool.total.bytes[{#POOL.ID}]'
+              delay: '0'
+              units: B
+              preprocessing:
+                - type: JAVASCRIPT
+                  parameters:
+                    - |
+                      var data = JSON.parse(value);
+                      var p = (data.pools || []).filter(function(item) { return item.id == "{#POOL.ID}"; })[0];
+                      if (!p || !p.capacity) return 0;
+                      var m = String(p.capacity).match(/^([\d.]+)\s*([a-zA-Z]+)$/);
+                      if (!m) return 0;
+                      var v = parseFloat(m[1]), u = m[2].toUpperCase();
+                      var mult = { B:1, KB:1024, MB:1048576, GB:1073741824, TB:1099511627776, PB:1125899906842624 };
+                      return Math.round(v * (mult[u] || 1));
+              master_item:
+                key: ibmsv.api.get
+              tags:
+                - tag: component
+                  value: pools
+            - uuid: '64444444444444448444444444444408'
+              name: 'Pool [{#POOL.NAME}]: Used Space'
+              type: DEPENDENT
+              key: 'ibmsv.pool.used.bytes[{#POOL.ID}]'
+              delay: '0'
+              units: B
+              preprocessing:
+                - type: JAVASCRIPT
+                  parameters:
+                    - |
+                      var data = JSON.parse(value);
+                      var p = (data.pools || []).filter(function(item) { return item.id == "{#POOL.ID}"; })[0];
+                      if (!p || !p.real_capacity) return 0;
+                      var m = String(p.real_capacity).match(/^([\d.]+)\s*([a-zA-Z]+)$/);
+                      if (!m) return 0;
+                      var v = parseFloat(m[1]), u = m[2].toUpperCase();
+                      var mult = { B:1, KB:1024, MB:1048576, GB:1073741824, TB:1099511627776, PB:1125899906842624 };
+                      return Math.round(v * (mult[u] || 1));
+              master_item:
+                key: ibmsv.api.get
+              tags:
+                - tag: component
+                  value: pools
+            - uuid: '64444444444444448444444444444409'
+              name: 'Pool [{#POOL.NAME}]: Used Capacity %'
+              type: DEPENDENT
+              key: 'ibmsv.pool.used.pct[{#POOL.ID}]'
+              delay: '0'
+              value_type: FLOAT
+              units: '%'
+              preprocessing:
+                - type: JAVASCRIPT
+                  parameters:
+                    - |
+                      var data = JSON.parse(value);
+                      var p = (data.pools || []).filter(function(item) { return item.id == "{#POOL.ID}"; })[0];
+                      if (!p) return 0;
+                      function toBytes(s) {
+                          var m = String(s || '').match(/^([\d.]+)\s*([a-zA-Z]+)$/);
+                          if (!m) return 0;
+                          var mult = { B:1, KB:1024, MB:1048576, GB:1073741824, TB:1099511627776, PB:1125899906842624 };
+                          return parseFloat(m[1]) * (mult[m[2].toUpperCase()] || 1);
+                      }
+                      var tot = toBytes(p.capacity), used = toBytes(p.real_capacity);
+                      if (tot === 0) return 0;
+                      return ((used / tot) * 100).toFixed(2);
+              master_item:
+                key: ibmsv.api.get
+              tags:
+                - tag: component
+                  value: pools
+              trigger_prototypes:
+                - uuid: '65555555555545558555555555555507'
+                  expression: 'last(/IBM Storwize 5030 by HTTP/ibmsv.pool.used.pct[{#POOL.ID}])>{$IBM.POOL.WARN}'
+                  name: 'Pool [{#POOL.NAME}]: Заполнено более {$IBM.POOL.WARN}% ({ITEM.LASTVALUE})'
+                  priority: WARNING
+          master_item:
+            key: ibmsv.api.get
+          lld_macro_paths:
+            - lld_macro: '{#POOL.ID}'
+              path: $.id
+            - lld_macro: '{#POOL.NAME}'
+              path: $.name
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.pools
+        - uuid: '63333333333343338333333333333303'
+          name: 'IBM SV Discovery: Power Supplies (PSU)'
+          type: DEPENDENT
+          key: ibmsv.discovery.psu
+          delay: '0'
+          item_prototypes:
+            - uuid: '64444444444444448444444444444403'
+              name: 'PSU [Enc:{#ENC.ID} - PSU:{#PSU.ID}]: Status'
+              type: DEPENDENT
+              key: 'ibmsv.psu.status[{#ENC.ID},{#PSU.ID}]'
+              delay: '0'
+              value_type: CHAR
+              trends: '0'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.psus[?(@.enclosure_id == "{#ENC.ID}" && @.PSU_id == "{#PSU.ID}")].status.first()'
+              master_item:
+                key: ibmsv.api.get
+              tags:
+                - tag: component
+                  value: power
+              trigger_prototypes:
+                - uuid: '65555555555545558555555555555503'
+                  expression: 'last(/IBM Storwize 5030 by HTTP/ibmsv.psu.status[{#ENC.ID},{#PSU.ID}])<>"online"'
+                  name: 'PSU [Enc:{#ENC.ID} - PSU:{#PSU.ID}]: Отказ блока питания (Status={ITEM.LASTVALUE})'
+                  priority: HIGH
+          master_item:
+            key: ibmsv.api.get
+          lld_macro_paths:
+            - lld_macro: '{#ENC.ID}'
+              path: $.enclosure_id
+            - lld_macro: '{#PSU.ID}'
+              path: $.PSU_id
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.psus
+        - uuid: '63333333333343338333333333333307'
+          name: 'IBM SV Discovery: Volumes (LUNs)'
+          type: DEPENDENT
+          key: ibmsv.discovery.volumes
+          delay: '0'
+          item_prototypes:
+            - uuid: '64444444444444448444444444444410'
+              name: 'Volume [{#VOL.NAME}]: Status'
+              type: DEPENDENT
+              key: 'ibmsv.vol.status[{#VOL.ID}]'
+              delay: '0'
+              value_type: CHAR
+              trends: '0'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.volumes[?(@.id == "{#VOL.ID}")].status.first()'
+              master_item:
+                key: ibmsv.api.get
+              tags:
+                - tag: component
+                  value: luns
+              trigger_prototypes:
+                - uuid: '65555555555545558555555555555508'
+                  expression: 'last(/IBM Storwize 5030 by HTTP/ibmsv.vol.status[{#VOL.ID}])<>"online"'
+                  name: 'Volume [{#VOL.NAME}]: Ошибка тома (Status={ITEM.LASTVALUE})'
+                  priority: HIGH
+            - uuid: '64444444444444448444444444444411'
+              name: 'Volume [{#VOL.NAME}]: Total Capacity'
+              type: DEPENDENT
+              key: 'ibmsv.vol.total.bytes[{#VOL.ID}]'
+              delay: '0'
+              units: B
+              preprocessing:
+                - type: JAVASCRIPT
+                  parameters:
+                    - |
+                      var data = JSON.parse(value);
+                      var v = (data.volumes || []).filter(function(item) { return item.id == "{#VOL.ID}"; })[0];
+                      if (!v || !v.capacity) return 0;
+                      var m = String(v.capacity).match(/^([\d.]+)\s*([a-zA-Z]+)$/);
+                      if (!m) return 0;
+                      var val = parseFloat(m[1]), u = m[2].toUpperCase();
+                      var mult = { B:1, KB:1024, MB:1048576, GB:1073741824, TB:1099511627776, PB:1125899906842624 };
+                      return Math.round(val * (mult[u] || 1));
+              master_item:
+                key: ibmsv.api.get
+              tags:
+                - tag: component
+                  value: luns
+            - uuid: 17ee085389464868925990c4f1a4cded
+              name: 'Volume [{#VOL.NAME}]: Used Space'
+              type: DEPENDENT
+              key: 'ibmsv.vol.used.bytes[{#VOL.ID}]'
+              delay: '0'
+              units: B
+              preprocessing:
+                - type: JAVASCRIPT
+                  parameters:
+                    - |
+                      var data = JSON.parse(value);
+                      var cp = (data.vdisk_copies || []).filter(function(c) { return c.vdisk_id == "{#VOL.ID}"; })[0];
+                      if (!cp || !cp.used_capacity) return 0;
+                      var m = String(cp.used_capacity).match(/^([\d.]+)\s*([a-zA-Z]+)$/);
+                      if (!m) return 0;
+                      var v = parseFloat(m[1]), u = m[2].toUpperCase();
+                      var mult = { B:1, KB:1024, MB:1048576, GB:1073741824, TB:1099511627776, PB:1125899906842624 };
+                      return Math.round(v * (mult[u] || 1));
+              master_item:
+                key: ibmsv.api.get
+              tags:
+                - tag: component
+                  value: luns
+            - uuid: 1a1ea4aa811c48e5a0bccbbf25e0fd86
+              name: 'Volume [{#VOL.NAME}]: Used Capacity %'
+              type: DEPENDENT
+              key: 'ibmsv.vol.used.pct[{#VOL.ID}]'
+              delay: '0'
+              value_type: FLOAT
+              units: '%'
+              preprocessing:
+                - type: JAVASCRIPT
+                  parameters:
+                    - |
+                      var data = JSON.parse(value);
+                      var cp = (data.vdisk_copies || []).filter(function(c) { return c.vdisk_id == "{#VOL.ID}"; })[0];
+                      // Игнорируем толстые тома (se_copy !== "yes"), чтобы не было ложных тревог на 100%
+                      if (!cp || cp.se_copy !== "yes") return 0;
+                      
+                      function toBytes(s) {
+                          var m = String(s || '').match(/^([\d.]+)\s*([a-zA-Z]+)$/);
+                          if (!m) return 0;
+                          var mult = { B:1, KB:1024, MB:1048576, GB:1073741824, TB:1099511627776, PB:1125899906842624 };
+                          return parseFloat(m[1]) * (mult[m[2].toUpperCase()] || 1);
+                      }
+                      var tot = toBytes(cp.capacity), used = toBytes(cp.used_capacity);
+                      if (tot === 0) return 0;
+                      return ((used / tot) * 100).toFixed(2);
+              master_item:
+                key: ibmsv.api.get
+              tags:
+                - tag: component
+                  value: luns
+              trigger_prototypes:
+                - uuid: 058dc8c3b4af498495da4ace97d49c8d
+                  expression: 'last(/IBM Storwize 5030 by HTTP/ibmsv.vol.used.pct[{#VOL.ID}])>{$IBM.POOL.WARN}'
+                  name: 'Volume [{#VOL.NAME}]: Тонкий том заполнен более {$IBM.POOL.WARN}% ({ITEM.LASTVALUE})'
+                  priority: WARNING
+          master_item:
+            key: ibmsv.api.get
+          lld_macro_paths:
+            - lld_macro: '{#VOL.ID}'
+              path: $.id
+            - lld_macro: '{#VOL.NAME}'
+              path: $.name
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.volumes
+      macros:
+        - macro: '{$IBM.API.PASSWORD}'
+          value: password
+        - macro: '{$IBM.API.URL}'
+          value: 'https://10.10.10.20:7443'
+        - macro: '{$IBM.API.USER}'
+          value: zabbix
+        - macro: '{$IBM.POOL.WARN}'
+          value: '85'
+      dashboards:
+        - uuid: '66666666666646668666666666666602'
+          name: 'IBM Storwize V5000 Overview'
+          pages:
+            - name: 'Overview, Capacity & Performance'
+              widgets:
+                - type: item
+                  name: 'Active Critical Alerts'
+                  width: '24'
+                  height: '3'
+                  fields:
+                    - type: INTEGER
+                      name: decimal_places
+                      value: '0'
+                    - type: ITEM
+                      name: itemid.0
+                      value:
+                        host: 'IBM Storwize 5030 by HTTP'
+                        key: ibmsv.alerts.count
+                    - type: STRING
+                      name: thresholds.0.color
+                      value: 1A7C11
+                    - type: STRING
+                      name: thresholds.0.threshold
+                      value: '0'
+                    - type: STRING
+                      name: thresholds.1.color
+                      value: E53935
+                    - type: STRING
+                      name: thresholds.1.threshold
+                      value: '1'
+                - type: honeycomb
+                  name: 'Pool: Total Capacity'
+                  'y': '3'
+                  width: '18'
+                  height: '4'
+                  fields:
+                    - type: STRING
+                      name: items.0
+                      value: 'Pool [*]: Total Capacity'
+                    - type: STRING
+                      name: reference
+                      value: OIZUC
+                - type: honeycomb
+                  name: 'Volumes: Status'
+                  'y': '7'
+                  width: '72'
+                  height: '4'
+                  fields:
+                    - type: STRING
+                      name: items.0
+                      value: 'Volume [*]: Status'
+                    - type: STRING
+                      name: primary_label
+                      value: '{{ITEM.NAME}.regsub("^Volume \[(.*)\]:.*", \1)}'
+                - type: honeycomb
+                  name: 'Hosts & Initiators: Status'
+                  'y': '11'
+                  width: '72'
+                  height: '6'
+                  fields:
+                    - type: STRING
+                      name: items.0
+                      value: 'Host [*]: Status (Initiators)'
+                    - type: STRING
+                      name: primary_label
+                      value: '{{ITEM.NAME}.regsub("^Host \[(.*)\]:.*", \1)}'
+                    - type: STRING
+                      name: reference
+                      value: XDKPV
+                    - type: INTEGER
+                      name: secondary_label_decimal_places
+                      value: '0'
+                    - type: STRING
+                      name: thresholds.0.color
+                      value: 2E7D32
+                    - type: STRING
+                      name: thresholds.0.threshold
+                      value: '1'
+                    - type: STRING
+                      name: thresholds.1.color
+                      value: FFBF00
+                    - type: STRING
+                      name: thresholds.1.threshold
+                      value: '2'
+                    - type: STRING
+                      name: thresholds.2.color
+                      value: FF465C
+                    - type: STRING
+                      name: thresholds.2.threshold
+                      value: '3'
+                - type: svggraph
+                  name: 'Cluster CPU Usage (%)'
+                  'y': '17'
+                  width: '36'
+                  height: '6'
+                  fields:
+                    - type: STRING
+                      name: ds.0.color
+                      value: 1A7C11
+                    - type: INTEGER
+                      name: ds.0.fill
+                      value: '0'
+                    - type: STRING
+                      name: ds.0.items.0
+                      value: 'IBM SV: System CPU Usage'
+                    - type: INTEGER
+                      name: ds.0.width
+                      value: '2'
+                - type: svggraph
+                  name: 'Volumes Total IOPS'
+                  'y': '23'
+                  width: '72'
+                  height: '6'
+                  fields:
+                    - type: STRING
+                      name: ds.0.color
+                      value: 8E44AD
+                    - type: INTEGER
+                      name: ds.0.fill
+                      value: '0'
+                    - type: STRING
+                      name: ds.0.items.0
+                      value: 'IBM SV: Volumes Total IOPS'
+                    - type: INTEGER
+                      name: ds.0.width
+                      value: '2'
+                - type: honeycomb
+                  name: 'Pool: Provisioned (Thin)'
+                  x: '18'
+                  'y': '3'
+                  width: '18'
+                  height: '4'
+                  fields:
+                    - type: STRING
+                      name: items.0
+                      value: 'Pool [*]: Provisioned Space'
+                    - type: STRING
+                      name: reference
+                      value: FASEE
+                - type: item
+                  name: 'Event Log: Active Alerts Details'
+                  x: '24'
+                  width: '48'
+                  height: '3'
+                  fields:
+                    - type: ITEM
+                      name: itemid.0
+                      value:
+                        host: 'IBM Storwize 5030 by HTTP'
+                        key: ibmsv.alerts.details
+                - type: honeycomb
+                  name: 'Pool: Free Space'
+                  x: '36'
+                  'y': '3'
+                  width: '18'
+                  height: '4'
+                  fields:
+                    - type: STRING
+                      name: items.0
+                      value: 'Pool [*]: Free Space'
+                    - type: STRING
+                      name: reference
+                      value: MVDBU
+                - type: svggraph
+                  name: 'Throughput (MB/s)'
+                  x: '36'
+                  'y': '17'
+                  width: '36'
+                  height: '6'
+                  fields:
+                    - type: STRING
+                      name: ds.0.color
+                      value: 2774A4
+                    - type: INTEGER
+                      name: ds.0.fill
+                      value: '0'
+                    - type: STRING
+                      name: ds.0.items.0
+                      value: 'IBM SV: Volumes Throughput (MB/s)'
+                    - type: INTEGER
+                      name: ds.0.width
+                      value: '2'
+                    - type: STRING
+                      name: ds.1.color
+                      value: E67E22
+                    - type: INTEGER
+                      name: ds.1.fill
+                      value: '0'
+                    - type: STRING
+                      name: ds.1.items.0
+                      value: 'IBM SV: FC Throughput (MB/s)'
+                    - type: INTEGER
+                      name: ds.1.width
+                      value: '2'
+                - type: honeycomb
+                  name: 'Pool: Used %'
+                  x: '54'
+                  'y': '3'
+                  width: '18'
+                  height: '4'
+                  fields:
+                    - type: STRING
+                      name: items.0
+                      value: 'Pool [*]: Used Capacity %'
+                    - type: STRING
+                      name: reference
+                      value: RTJJF
+      valuemaps:
+        - uuid: c604169b800542178a40881d06c99d5f
+          name: 'IBM Host Status'
+          mappings:
+            - value: '1'
+              newvalue: online
+            - value: '2'
+              newvalue: degraded
+            - value: '3'
+              newvalue: offline
